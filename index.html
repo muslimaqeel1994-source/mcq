@@ -48,6 +48,11 @@ select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--bd);bac
 .bk{margin:0 0 10px}.bk .card{margin:0}.del{color:var(--no);font-size:14px;padding:6px 2px}
 .nm{width:100%;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font:inherit;font-weight:600}
 :focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;margin:8px 0 16px}
+.gq{padding:12px 0;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--fg);font:600 15px system-ui,sans-serif;cursor:pointer}.gq.a{background:var(--ac);color:var(--acf);border-color:var(--ac)}
+details.miss{cursor:pointer}details.miss summary{font-weight:600}details.miss .dq{white-space:pre-line;margin:8px 0}details.miss .o{margin:4px 0;font-size:14px}details.miss .o.ok{color:var(--ok);font-weight:600}
+.banner{border:1px solid var(--ac);border-radius:12px;padding:12px 14px;margin:0 0 6px}
+.srch{width:100%;padding:12px;font-size:17px;border:1px solid var(--bd);border-radius:12px;background:var(--card);color:var(--fg);box-sizing:border-box}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="MCQ Study"><meta name="theme-color" content="#111111"></head>
 <body>
@@ -87,8 +92,15 @@ const $=document.getElementById('app');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let msel=new Set(),qEnd=0,sel={},opts={mode:'all',shuffle:true},sess=null,cur=null,confirmReset=false,tm=null,again=[],delArm=null,ren=false;
 const msg=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
-const sv=()=>{S.sess=sess?{bid:cur.id,ids:sess.ids,i:sess.i,picks:sess.picks}:null;save()};
-const Q=()=>sess.ids.map(id=>cur.qs.find(q=>q.id===id));
+const sv=()=>{S.sess=sess?{bid:cur?cur.id:'*',ids:sess.ids,i:sess.i,picks:sess.picks,t:sess.t||''}:null;save()};
+const SEP='::',qmap=new WeakMap();
+const qget=(bk,id)=>{let m=qmap.get(bk);if(!m){m=new Map(bk.qs.map(q=>[q.id,q]));qmap.set(bk,m)}return m.get(id)};
+const bookOf=bid=>[D,...S.books].find(b=>b.id===bid);
+const rb=id=>{const k=id.indexOf(SEP);return k<0?[cur.id,id]:[id.slice(0,k),id.slice(k+2)]};
+const Q=()=>sess.ids.map(id=>{const r=rb(id);return qget(bookOf(r[0]),r[1])});
+const isM=ref=>{const r=rb(ref);return !!(S.marks&&S.marks[r[0]]&&S.marks[r[0]][r[1]])};
+function mark(){const ref=sess.ids[sess.i],r=rb(ref);S.marks=S.marks||{};const m=S.marks[r[0]]=S.marks[r[0]]||{};m[r[1]]?delete m[r[1]]:m[r[1]]=1;save();ask(true)}
+const fmt=t=>{t=Math.max(0,Math.round(t));const h=Math.floor(t/3600),m=Math.floor(t%3600/60),r=t%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(r).padStart(2,'0')};
 function applyTheme(){const t=S.theme||'auto',r=document.documentElement;t==='auto'?r.removeAttribute('data-theme'):r.setAttribute('data-theme',t);document.getElementById('th').textContent='Theme: '+{auto:'Auto',light:'Light',dark:'Dark'}[t]}
 function theme(){S.theme={auto:'light',light:'dark',dark:'auto'}[S.theme||'auto'];save();applyTheme()}
 
@@ -97,16 +109,27 @@ function del(id){
   if(delArm!==id){delArm=id;b.textContent='Tap again to delete this book and its progress';return}
   delArm=null;S.books=S.books.filter(x=>x.id!==id);
   if(id===D.id)S.hidden=[...(S.hidden||[]),id];
-  delete S.stats[id];delete sel[id];if(S.sess&&S.sess.bid===id)S.sess=null;
+  delete S.stats[id];if(S.marks)delete S.marks[id];delete sel[id];if(S.sess&&S.sess.bid===id)S.sess=null;
   saveBooks();home();
 }
 async function backup(){
+  const okDone=m=>{S.lastBackup=Date.now();S.since=0;save();msg(m)};
   try{
-    const d=await window.claude.use('downloads');
-    if(!d)return msg('Saving files isn’t available in this view. Open the app in your browser to save a backup.');
-    await d.save({filename:'mcq-study-backup.json',data:JSON.stringify({app:'mcq-study',v:1,books:S.books,stats:S.stats,hidden:S.hidden||[]})});
-    msg('Backup saved. Keep that file on your phone.');
-  }catch(e){msg(e&&e.code==='declined'?'Backup cancelled.':'Couldn’t save the backup. '+(e&&e.message?e.message:''))}
+    const name='mcq-study-backup-'+new Date().toISOString().slice(0,10)+'.json';
+    const data=JSON.stringify({app:'mcq-study',v:1,books:S.books,stats:S.stats,hidden:S.hidden||[],marks:S.marks||{}});
+    if(window.claude&&window.claude.use){
+      const d=await window.claude.use('downloads');
+      if(d){await d.save({filename:'mcq-study-backup.json',data});return okDone('Backup saved. Keep that file on your phone.')}
+    }
+    const file=new File([data],name,{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:name});return okDone('Backup ready. Choose “Save to Files” and pick iCloud Drive so it is kept safely.')}
+      catch(e){if(e&&e.name==='AbortError')return msg('Backup cancelled.')}
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+    okDone('Backup downloaded. Find it in your Files app (Downloads) and keep a copy in iCloud Drive.');
+  }catch(e){msg('Couldn’t save the backup. '+(e&&e.message?e.message:''))}
 }
 async function restore(f){
   if(!f)return;
@@ -117,6 +140,7 @@ async function restore(f){
     d.books.forEach(b=>{if(!have.has(b.id)){S.books.push(b);n++}});
     Object.keys(d.stats||{}).forEach(k=>{S.stats[k]=Object.assign({},d.stats[k],S.stats[k]||{})});
     S.hidden=[...new Set([...(S.hidden||[]),...(d.hidden||[])])];
+    Object.keys(d.marks||{}).forEach(k=>{S.marks=S.marks||{};S.marks[k]=Object.assign({},d.marks[k],S.marks[k]||{})});
     if(!await saveBooks())throw new Error('Not enough storage on this device. Delete a book and try again.');
     home();msg(n?'Restored '+n+' book'+(n>1?'s':'')+' and your progress.':'Everything in that backup is already here.');
   }catch(e){msg('Couldn’t restore. '+(e&&e.message?e.message:''))}
@@ -125,11 +149,11 @@ function restoreD(){S.hidden=(S.hidden||[]).filter(x=>x!==D.id);save();home()}
 function renameCh(id,c,v){const b=S.books.find(x=>x.id===id);if(b&&v.trim()){b.chapters[c]=v.trim();saveBooks()}}
 function home(){
   clearInterval(tm);cur=null;sess=null;delArm=null;ren=false;
-  $.innerHTML='<h1>My study library</h1>'+books().map(b=>{
+  $.innerHTML='<h1>My study library</h1>'+homeTop()+homeTools()+'<h2>My books</h2>'+books().map(b=>{
     const st=S.stats[b.id]||{},tried=Object.keys(st).length,miss=Object.values(st).filter(x=>!x.last).length;
     return `<div class="bk"><button class="card book" onclick="openBook('${b.id}')"><b>${esc(b.title)}</b><span class="mut">${b.qs.length} questions, ${tried} tried, ${miss} to review</span></button><button class="link del" id="d_${b.id}" onclick="del('${b.id}')">Delete this book</button></div>`}).join('')
   +((S.hidden||[]).includes(D.id)?`<button class="link" onclick="restoreD()">Restore “${esc(D.title)}”</button>`:'')
-  +'<label class="btn" style="cursor:pointer">Add another book (PDF)<input type="file" accept="application/pdf" hidden onchange="imp(this.files[0])"></label><button class="btn alt" onclick="backup()">Save a backup of my library</button><label class="link" style="cursor:pointer;display:inline-block">Restore from a backup<input type="file" accept=".json,application/json" hidden onchange="restore(this.files[0])"></label><p id="msg" class="mut">Books you add are kept in this browser. If it ever clears them, restore your backup instead of adding the PDFs again. Adding a book needs internet once; studying does not.</p>';
+  +'<label class="btn alt" style="cursor:pointer">Add another book (PDF)<input type="file" accept="application/pdf" hidden onchange="imp(this.files[0])"></label><button class="btn alt" onclick="backup()">Save a backup of my library</button><label class="link" style="cursor:pointer;display:inline-block">Restore from a backup<input type="file" accept=".json,application/json" hidden onchange="restore(this.files[0])"></label><p id="msg" class="mut">Books you add are kept in this browser. If it ever clears them, restore your backup instead of adding the PDFs again. Adding a book needs internet once; studying does not.</p>';
 }
 function openBook(id){
   clearInterval(tm);cur=books().find(b=>b.id===id);confirmReset=false;
@@ -140,7 +164,7 @@ function openBook(id){
   +'<h2>Choose chapters</h2>'+(cur!==D?`<button class="link" onclick="ren=!ren;openBook('${id}')">${ren?'Done renaming':'Rename chapters'}</button>`:'')
   +chs.map(c=>{const qs=cur.qs.filter(q=>String(q.ch)===c),t=qs.filter(q=>st[q.id]).length,m=qs.filter(q=>st[q.id]&&!st[q.id].last).length,pc=Math.round(t/qs.length*100);
     return `<label class="card row"><input type="checkbox" ${sel[id].has(c)?'checked':''} onchange="tog('${id}','${c}')"><span style="flex:1">${ren&&cur!==D?`<input class="nm" value="${esc(cur.chapters[c])}" onchange="renameCh('${id}','${c}',this.value)">`:`<b>${esc(cur.chapters[c])}</b>`}<br><span class="mut">${qs.length} questions, ${pc}% done${m?', '+m+' to review':''}</span><span class="pb" style="display:block"><i style="width:${pc}%"></i></span></span></label>`}).join('')
-  +`<h2>Which questions?</h2><select onchange="opts.mode=this.value"><option value="all" ${opts.mode==='all'?'selected':''}>All of them</option><option value="missed" ${opts.mode==='missed'?'selected':''}>Only ones I got wrong</option><option value="new" ${opts.mode==='new'?'selected':''}>Only ones I haven’t tried</option></select>
+  +`<h2>Which questions?</h2><select onchange="opts.mode=this.value"><option value="all" ${opts.mode==='all'?'selected':''}>All of them</option><option value="missed" ${opts.mode==='missed'?'selected':''}>Only ones I got wrong</option><option value="new" ${opts.mode==='new'?'selected':''}>Only ones I haven’t tried</option><option value="marked" ${opts.mode==='marked'?'selected':''}>Only bookmarked ones</option></select>
   <label class="chk"><input type="checkbox" ${opts.shuffle?'checked':''} onchange="opts.shuffle=this.checked"> Shuffle the order</label>
   <button class="btn ${rs?'alt':''}" onclick="start()">${rs?'Start a new session':'Start studying'}</button><p id="msg" class="mut"></p><button class="link" id="rs" onclick="resetP()">Reset progress for this book</button>`;
 }
@@ -154,15 +178,16 @@ function start(){
   let qs=cur.qs.filter(q=>sel[cur.id].has(String(q.ch)));
   if(opts.mode==='missed')qs=qs.filter(q=>st[q.id]&&!st[q.id].last);
   if(opts.mode==='new')qs=qs.filter(q=>!st[q.id]);
+  if(opts.mode==='marked')qs=qs.filter(q=>S.marks&&S.marks[cur.id]&&S.marks[cur.id][q.id]);
   if(!qs.length){msg('No questions match. Try other chapters or a different filter.');return}
   run(qs.map(q=>q.id));
 }
-function run(ids){
+function run(ids,t){
   ids=ids.slice();
   if(opts.shuffle)ids=ids.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-  sess={ids,i:0,picks:{}};sv();ask();
+  sess={ids,i:0,picks:{},t:t||''};sv();ask();
 }
-function resume(){sess={ids:S.sess.ids,i:S.sess.i,picks:S.sess.picks||{}};ask()}
+function resume(){sess={ids:S.sess.ids,i:S.sess.i,picks:S.sess.picks||{},t:S.sess.t||''};ask()}
 function tick(end){
   const e=document.getElementById('tm');if(!e)return;
   const r=Math.max(0,Math.ceil((end-Date.now())/1000));
@@ -171,7 +196,7 @@ function tick(end){
 function ask(keep){
   clearInterval(tm);
   const qs=Q(),q=qs[sess.i],p=sess.picks[sess.i],A=String(q.ans).split(','),P=p?String(p).split(','):[],multi=A.length>1;if(!keep)msel=new Set();const n=qs.length,got=Object.keys(sess.picks).length,pc=Math.round(got/n*100);
-  $.innerHTML=`<div class="top"><button class="link" onclick="leave()">‹ Chapters</button><span class="tm" id="tm"></span></div><div class="mut">Question ${sess.i+1} of ${n}, ${pc}% complete</div><div class="bar"><i style="width:${pc}%"></i></div><p class="q">${esc(q.q)}</p>${multi&&!p?'<div class="mut" style="margin:-6px 0 12px">More than one answer is correct. Select all that apply, then press Check answer.</div>':''}`
+  $.innerHTML=`<div class="top"><button class="link" onclick="leave()">${cur?'‹ Chapters':'‹ Home'}</button><button class="link" onclick="mark()">${isM(sess.ids[sess.i])?'★ Bookmarked':'☆ Bookmark'}</button><span class="tm" id="tm"></span></div>${cur?'':'<div class="mut">'+esc((bookOf(rb(sess.ids[sess.i])[0])||{}).title||'')+'</div>'}<div class="mut">${sess.t?esc(sess.t)+' · ':''}Question ${sess.i+1} of ${n}, ${pc}% complete</div><div class="bar"><i style="width:${pc}%"></i></div><p class="q">${esc(q.q)}</p>${multi&&!p?'<div class="mut" style="margin:-6px 0 12px">More than one answer is correct. Select all that apply, then press Check answer.</div>':''}`
   +Object.keys(q.opts).map(l=>{
     let c='opt';if(p){if(A.includes(l))c+=' ok';else if(P.includes(l))c+=' no'}else if(msel.has(l))c+=' sel';
     const ex=p?(l===A[0]?q.ctext:(q.exp[l]||'')):'';
@@ -187,20 +212,20 @@ function tog2(l){if(sess.picks[sess.i])return;msel.has(l)?msel.delete(l):msel.ad
 function chk(){if(msel.size)pick([...msel].sort().join(','))}
 function pick(l){
   if(sess.picks[sess.i])return;
-  const q=Q()[sess.i],ok=l===q.ans;sess.picks[sess.i]=l;
-  const st=S.stats[cur.id]=S.stats[cur.id]||{},r=st[q.id]||{ok:0,bad:0};
-  ok?r.ok++:r.bad++;r.last=ok;st[q.id]=r;sv();ask(true);
+  const q=Q()[sess.i],rf=rb(sess.ids[sess.i]),ok=l===q.ans;sess.picks[sess.i]=l;
+  const st=S.stats[rf[0]]=S.stats[rf[0]]||{},r=st[rf[1]]||{ok:0,bad:0};
+  ok?r.ok++:r.bad++;r.last=ok;st[rf[1]]=r;S.since=(S.since||0)+1;sv();ask(true);
 }
 function go(d){const j=sess.i+d;if(j<0)return;if(j>=sess.ids.length)return done();sess.i=j;sv();ask()}
-function leave(){clearInterval(tm);sv();openBook(cur.id)}
+function leave(){clearInterval(tm);sv();cur?openBook(cur.id):home()}
 function done(){
   clearInterval(tm);
   const qs=Q(),n=qs.length,pk=sess.picks,ix=[...Array(n).keys()],bad=ix.filter(k=>pk[k]!==qs[k].ans),wrong=bad.filter(k=>pk[k]),skipped=bad.length-wrong.length;
-  again=bad.map(k=>qs[k].id);S.sess=null;sess=null;save();
+  again=bad.map(k=>sess.ids[k]);const hadBook=!!cur,ttl=sess.t||'';S.sess=null;sess=null;save();
   $.innerHTML=`<h1>Session finished</h1><div class="score">${n-bad.length} of ${n}</div><p class="mut">${Math.round((n-bad.length)/n*100)}% correct${skipped?', '+skipped+' skipped':''}</p>`
-  +(again.length?`<button class="btn" onclick="run(again)">Practise the ${again.length} missed or skipped</button>`:'<p>You got every question right.</p>')
+  +(again.length?`<button class="btn" onclick="run(again,'${esc(ttl)}')">Practise the ${again.length} missed or skipped</button>`:'<p>You got every question right.</p>')
   +(wrong.length?'<h2>Questions you got wrong</h2>'+wrong.map(k=>`<div class="miss"><span class="mut">${qs[k].id}</span> ${esc(qs[k].q)}</div>`).join(''):'')
-  +`<button class="btn alt" onclick="openBook('${cur.id}')">Back to chapters</button>`;
+  +(hadBook?`<button class="btn alt" onclick="openBook('${cur.id}')">Back to chapters</button>`:`<button class="btn alt" onclick="home()">Back to library</button>`);
   window.scrollTo(0,0);
 }
 
@@ -526,6 +551,130 @@ function parseAB(lines){
   return {qs:out,chapters};
 }
 
+/* ---- Study tools: review, bookmarks, search, stats, exam mode, backup reminder ---- */
+let ex=null,exTm=null,exSel=null,exOpt={n:100,pace:1,mode:'all'},SR=[],WK=[],lastRes=null;
+function refsWhere(f){const out=[];books().forEach(b=>{const st=S.stats[b.id]||{};b.qs.forEach(q=>{if(f(b,q,st[q.id]))out.push(b.id+SEP+q.id)})});return out}
+const isMissed=(b,q,s)=>!!(s&&!s.last),isMarked=(b,q)=>!!(S.marks&&S.marks[b.id]&&S.marks[b.id][q.id]);
+function homeTop(){
+  let h='';const since=S.since||0,days=S.lastBackup?Math.floor((Date.now()-S.lastBackup)/864e5):null;
+  if(S.exam&&S.exam.ids){const left=S.exam.end?' · '+fmt((S.exam.end-Date.now())/1000)+' left':'';
+    h+=`<button class="btn" onclick="examResume()">Continue your exam (question ${S.exam.i+1} of ${S.exam.ids.length}${left})</button>`}
+  if(S.sess&&S.sess.bid==='*'&&S.sess.i<S.sess.ids.length)h+=`<button class="btn" onclick="resumeX()">Continue: ${esc(S.sess.t||'your session')} (question ${S.sess.i+1} of ${S.sess.ids.length})</button>`;
+  if(since>=100||(since>=20&&(days===null||days>=7))){
+    h+=`<div class="banner"><b>Time to save a backup</b><br><span class="mut">${since} questions answered since your last backup${days===null?'. You haven’t saved one yet.':', last saved '+(days?days+' day'+(days>1?'s':'')+' ago':'today')+'.'}</span></div><button class="btn" style="margin-top:8px" onclick="backup()">Save a backup now</button>`}
+  return h;
+}
+function homeTools(){
+  const miss=refsWhere(isMissed).length,mk=refsWhere(isMarked).length;
+  return `<h2>Study tools</h2><button class="btn" onclick="missedAll()">Review all missed questions (${miss})</button><button class="btn alt" onclick="examSetup()">Exam mode</button><button class="btn alt" onclick="markedAll()">Bookmarked questions (${mk})</button><button class="btn alt" onclick="searchUI()">Search questions</button><button class="btn alt" onclick="statsUI()">My stats</button>`;
+}
+function resumeX(){cur=null;resume()}
+function missedAll(){const ids=refsWhere(isMissed);if(!ids.length)return msg('Nothing to review. You have no missed questions yet.');cur=null;run(ids,'Missed questions')}
+function markedAll(){const ids=refsWhere(isMarked);if(!ids.length)return msg('No bookmarks yet. Tap ☆ Bookmark on any question to save it here.');cur=null;run(ids,'Bookmarked')}
+
+/* search */
+function searchUI(term){
+  clearInterval(tm);cur=null;sess=null;
+  $.innerHTML=`<button class="link" onclick="home()">‹ Library</button><h1>Search questions</h1><input id="sq" class="srch" placeholder="e.g. thyroid nerve" value="${esc(term||'')}" onkeydown="if(event.key==='Enter')doSearch()"><button class="btn" onclick="doSearch()">Search</button><div id="sr"></div>`;
+  if(term)doSearch();
+}
+function doSearch(){
+  const w=document.getElementById('sq').value.trim().toLowerCase().split(/\s+/).filter(Boolean),out=document.getElementById('sr');
+  if(!w.length||w.join('').length<2){out.innerHTML='<p class="mut">Type at least 2 letters.</p>';return}
+  const hits=[];
+  for(const b of books())for(const q of b.qs){const h=(q.q+' '+Object.values(q.opts).join(' ')+' '+(q.ctext||'')).toLowerCase();if(w.every(x=>h.includes(x)))hits.push([b,q])}
+  SR=hits.slice(0,300).map(([b,q])=>b.id+SEP+q.id);
+  out.innerHTML=hits.length?`<p class="mut">${hits.length} question${hits.length>1?'s':''} found${hits.length>300?' (showing the first 300)':''}.</p><button class="btn alt" onclick="studySearch()">Study all ${SR.length} results</button>`
+    +hits.slice(0,40).map(([b,q],i)=>`<button class="card" style="display:block" onclick="studyOne(${i})"><span class="mut">${esc(b.title)} · ${esc(b.chapters[q.ch]||'')}</span><br>${esc(q.q.replace(/\s+/g,' ').slice(0,160))}</button>`).join('')+(hits.length>40?'<p class="mut">Showing the first 40. Narrow your search to see others, or study them all.</p>':''):'<p class="mut">No questions found. Try a shorter or different word.</p>';
+}
+function studySearch(){cur=null;run(SR,'Search results')}
+function studyOne(i){cur=null;run([SR[i]],'Search result')}
+
+/* stats */
+function statsUI(){
+  clearInterval(tm);cur=null;sess=null;let T=0,tried=0,right=0,att=0;const rows=[],weak=[];
+  books().forEach(b=>{
+    const st=S.stats[b.id]||{};let bt=0,br=0;const chs={};
+    b.qs.forEach(q=>{const k=String(q.ch);chs[k]=chs[k]||{t:0,r:0};const s=st[q.id];if(s){bt++;chs[k].t++;att+=s.ok+s.bad;if(s.last){br++;chs[k].r++}}});
+    T+=b.qs.length;tried+=bt;right+=br;const pc=bt?Math.round(br/bt*100):0;
+    rows.push(`<div class="card" style="display:block"><b>${esc(b.title)}</b><br><span class="mut">${bt} of ${b.qs.length} tried · ${pc}% correct on your latest answers</span><span class="pb" style="display:block"><i style="width:${pc}%"></i></span></div>`);
+    Object.keys(b.chapters).forEach(k=>{const c=chs[k];if(c&&c.t>=5&&c.r<c.t)weak.push({b,k,acc:c.r/c.t,t:c.t,r:c.r})});
+  });
+  weak.sort((a,b)=>a.acc-b.acc);WK=weak.slice(0,8);
+  const ex2=S.exams||[],avg=ex2.length?Math.round(ex2.reduce((a,e)=>a+e.c/e.n,0)/ex2.length*100):null;
+  $.innerHTML=`<button class="link" onclick="home()">‹ Library</button><h1>My stats</h1><div class="score">${tried?Math.round(right/tried*100):0}%</div><p class="mut">correct on your latest answers · ${tried} of ${T} questions tried · ${att} answers given in total${ex2.length?' · '+ex2.length+' exam'+(ex2.length>1?'s':'')+', average '+avg+'%':''}</p>`
+    +'<h2>By book</h2>'+rows.join('')
+    +(WK.length?'<h2>Your weakest chapters</h2><p class="mut">Tap one to practise the questions you missed there. Only chapters where you have tried at least 5 questions are listed.</p>'+WK.map((w,i)=>`<button class="card" style="display:block" onclick="weakStart(${i})"><b>${esc(w.b.chapters[w.k]||'Chapter '+w.k)}</b><br><span class="mut">${esc(w.b.title)} · ${Math.round(w.acc*100)}% correct (${w.r} of ${w.t} tried)</span></button>`).join(''):'<p class="mut">Answer a few more questions in each chapter and your weak areas will appear here.</p>');
+}
+function weakStart(i){const w=WK[i],st=S.stats[w.b.id]||{};const ids=w.b.qs.filter(q=>String(q.ch)===w.k&&st[q.id]&&!st[q.id].last).map(q=>w.b.id+SEP+q.id);if(!ids.length)return;cur=null;run(ids,'Weak area')}
+
+/* exam mode */
+function exTog(id){exSel.has(id)?exSel.delete(id):exSel.add(id)}
+function examSetup(){
+  clearInterval(tm);clearInterval(exTm);cur=null;sess=null;const bs=books();if(!exSel)exSel=new Set(bs.map(b=>b.id));
+  const hist=(S.exams||[]).slice(-5).reverse();
+  $.innerHTML=`<button class="link" onclick="home()">‹ Library</button><h1>Exam mode</h1><p class="mut">A timed mix of questions with no answers shown until the end. The clock keeps running if you leave, like a real exam.</p><h2>Books to draw from</h2>`
+   +bs.map(b=>`<label class="card row"><input type="checkbox" ${exSel.has(b.id)?'checked':''} onchange="exTog('${b.id}')"><span style="flex:1"><b>${esc(b.title)}</b><br><span class="mut">${b.qs.length} questions</span></span></label>`).join('')
+   +`<h2>Number of questions</h2><select onchange="exOpt.n=+this.value">${[20,50,100,150,200].map(n=>`<option value="${n}" ${exOpt.n===n?'selected':''}>${n}</option>`).join('')}</select>`
+   +`<h2>Time</h2><select onchange="exOpt.pace=+this.value">${[[0,'No time limit'],[0.75,'45 seconds per question'],[1,'1 minute per question'],[1.5,'90 seconds per question'],[2,'2 minutes per question']].map(a=>`<option value="${a[0]}" ${exOpt.pace===a[0]?'selected':''}>${a[1]}</option>`).join('')}</select>`
+   +`<h2>Which questions?</h2><select onchange="exOpt.mode=this.value"><option value="all" ${exOpt.mode==='all'?'selected':''}>All of them</option><option value="new" ${exOpt.mode==='new'?'selected':''}>Only ones I haven’t tried</option><option value="missed" ${exOpt.mode==='missed'?'selected':''}>Only ones I got wrong</option></select>`
+   +`<button class="btn" onclick="examStart()">Start exam</button><p id="msg" class="mut"></p>`
+   +(hist.length?'<h2>Your recent exams</h2>'+hist.map(h=>`<div class="miss"><b>${h.c} of ${h.n}</b> · ${Math.round(h.c/h.n*100)}% <span class="mut">· ${new Date(h.t).toLocaleDateString()}</span></div>`).join(''):'');
+}
+function examStart(){
+  const sb=books().filter(b=>exSel.has(b.id));if(!sb.length)return msg('Choose at least one book.');
+  let pool=[];sb.forEach(b=>{const st=S.stats[b.id]||{};b.qs.forEach(q=>{const s=st[q.id];if(exOpt.mode==='new'&&s)return;if(exOpt.mode==='missed'&&!(s&&!s.last))return;pool.push(b.id+SEP+q.id)})});
+  if(!pool.length)return msg('No questions match. Try other books or “All of them”.');
+  pool=pool.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).slice(0,exOpt.n);
+  ex={ids:pool,i:0,picks:{},t0:Date.now(),end:exOpt.pace?Date.now()+Math.round(pool.length*exOpt.pace*60000):0};
+  S.exam=ex;save();examAsk();
+}
+function examResume(){ex=S.exam;if(ex.end&&Date.now()>=ex.end)return examFinish(true);examAsk()}
+const exQ=i=>{const r=rb(ex.ids[i]);return qget(bookOf(r[0]),r[1])};
+function examAsk(keep){
+  clearInterval(exTm);clearInterval(tm);
+  const q=exQ(ex.i),ref=ex.ids[ex.i],n=ex.ids.length,got=Object.keys(ex.picks).length,p=ex.picks[ex.i]||'',P=p?p.split(','):[],multi=String(q.ans).includes(',');
+  $.innerHTML=`<div class="top"><button class="link" onclick="examPause()">‹ Pause</button><button class="link" onclick="exMark()">${isM(ref)?'★ Bookmarked':'☆ Bookmark'}</button><span class="tm" id="xt"></span></div><div class="mut">Exam · Question ${ex.i+1} of ${n} · ${got} answered</div><div class="bar"><i style="width:${Math.round(got/n*100)}%"></i></div><p class="q">${esc(q.q)}</p>${multi?'<div class="mut" style="margin:-6px 0 12px">More than one answer is correct. Select all that apply.</div>':''}`
+   +Object.keys(q.opts).map(l=>`<button class="opt ${P.includes(l)?'sel':''}" onclick="exPick('${l}')"><b>${l}</b><span>${esc(q.opts[l])}</span></button>`).join('')
+   +`<div class="nav"><button class="btn alt" ${ex.i?'':'disabled'} onclick="exGo(-1)">Previous</button><button class="btn" onclick="exGo(1)">${ex.i+1<n?'Next':'Review'}</button></div><button class="link" onclick="exReview()">See all questions</button>`;
+  exTick();if(ex.end)exTm=setInterval(exTick,500);if(!keep)window.scrollTo(0,0);
+}
+function exTick(){const e=document.getElementById('xt');if(!e)return;if(!ex.end){e.textContent='No time limit';return}const r=Math.ceil((ex.end-Date.now())/1000);if(r<=0){clearInterval(exTm);examFinish(true);return}e.textContent=fmt(r);e.classList.toggle('low',r<=60)}
+function exPick(l){const q=exQ(ex.i),multi=String(q.ans).includes(',');let s2=ex.picks[ex.i]?ex.picks[ex.i].split(','):[];
+  if(multi)s2=s2.includes(l)?s2.filter(x=>x!==l):[...s2,l];else s2=s2[0]===l?[]:[l];
+  s2.sort();s2.length?ex.picks[ex.i]=s2.join(','):delete ex.picks[ex.i];save();examAsk(true)}
+function exGo(d){const j=ex.i+d;if(j<0)return;if(j>=ex.ids.length)return exReview();ex.i=j;save();examAsk()}
+function exMark(){const r=rb(ex.ids[ex.i]);S.marks=S.marks||{};const m=S.marks[r[0]]=S.marks[r[0]]||{};m[r[1]]?delete m[r[1]]:m[r[1]]=1;save();examAsk(true)}
+function examPause(){clearInterval(exTm);save();flush();ex=null;home()}
+function exReview(){
+  clearInterval(exTm);const n=ex.ids.length,got=Object.keys(ex.picks).length;
+  $.innerHTML=`<div class="top"><button class="link" onclick="examAsk()">‹ Back to questions</button><span class="tm" id="xt"></span></div><h1>Review</h1><p class="mut">${got} of ${n} answered. Tap a number to jump to that question.</p><div class="grid">${ex.ids.map((_,k)=>`<button class="gq ${ex.picks[k]?'a':''}" onclick="ex.i=${k};examAsk()">${k+1}</button>`).join('')}</div><button class="btn" onclick="examFinish(false)">Finish exam${got<n?' ('+(n-got)+' unanswered)':''}</button>`;
+  exTick();if(ex.end)exTm=setInterval(exTick,500);window.scrollTo(0,0);
+}
+function examFinish(auto){
+  clearInterval(exTm);const n=ex.ids.length;let correct=0,answered=0;const per={},miss=[];
+  ex.ids.forEach((ref,k)=>{
+    const r=rb(ref),q=exQ(k),p=ex.picks[k],bk=bookOf(r[0]);per[r[0]]=per[r[0]]||{c:0,n:0,t:bk.title};per[r[0]].n++;
+    if(p){answered++;const ok=p===q.ans,st=S.stats[r[0]]=S.stats[r[0]]||{},s=st[r[1]]||{ok:0,bad:0};ok?s.ok++:s.bad++;s.last=ok;st[r[1]]=s}
+    if(p&&p===q.ans){correct++;per[r[0]].c++}else miss.push(k)});
+  const secs=Math.round((Math.min(Date.now(),ex.end||Infinity)-ex.t0)/1000);
+  S.since=(S.since||0)+answered;S.exams=[...(S.exams||[]),{t:Date.now(),n,c:correct,a:answered,s:secs}].slice(-20);
+  lastRes={ids:ex.ids.slice(),picks:Object.assign({},ex.picks),correct,answered,n,secs,per,miss,auto};
+  S.exam=null;ex=null;save();showResult();
+}
+function showResult(){
+  const R=lastRes,pc=Math.round(R.correct/R.n*100);
+  $.innerHTML=`<h1>Exam finished</h1>${R.auto?'<p class="mut">Time ran out.</p>':''}<div class="score">${R.correct} of ${R.n}</div><p class="mut">${pc}% correct · ${R.answered} answered · ${fmt(R.secs)} used</p>`
+   +(Object.keys(R.per).length>1?'<h2>By book</h2>'+Object.values(R.per).map(b=>`<div style="margin:6px 0"><b>${b.c} of ${b.n}</b> <span class="mut">${esc(b.t)}</span></div>`).join(''):'')
+   +(R.miss.length?`<button class="btn" onclick="exPractice()">Practise the ${R.miss.length} missed or skipped</button>`:'<p>Perfect score.</p>')
+   +(R.miss.length?'<h2>Review what you missed</h2><p class="mut">Tap a question to see the answer and explanation.</p>'+R.miss.map(k=>{
+      const r=rb(R.ids[k]),q=qget(bookOf(r[0]),r[1]),p=R.picks[k]||'',A=String(q.ans).split(',');
+      return `<details class="miss"><summary>${k+1}. ${esc(q.q.replace(/\s+/g,' ').slice(0,110))}</summary><div class="dq">${esc(q.q)}</div>`+Object.keys(q.opts).map(l=>`<div class="o ${A.includes(l)?'ok':''}">${A.includes(l)?'✓ ':''}${l}. ${esc(q.opts[l])}</div>`).join('')+`<p class="mut">${p?'You answered '+p.split(',').join(', '):'Not answered'} · Correct: ${A.join(', ')}</p>${q.ctext?'<div class="dq">'+esc(q.ctext)+'</div>':''}</details>`}).join(''):'')
+   +'<button class="btn alt" onclick="home()">Back to library</button>';
+  window.scrollTo(0,0);
+}
+function exPractice(){cur=null;run(lastRes.miss.map(k=>lastRes.ids[k]),'Exam review')}
+
 async function imp(f){
   if(!f)return;msg('Reading the PDF. This can take a minute for a big book.');
   try{
@@ -556,8 +705,13 @@ async function imp(f){
   }catch(e){msg('Couldn’t add this book. '+(e&&e.message?e.message:String(e)))}
 }
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-(async()=>{await load();applyTheme();const r=S.sess,b=r&&books().find(b=>b.id===r.bid);
-  if(b&&r.ids.length&&r.ids.every(id=>b.qs.some(q=>q.id===id))&&r.i<r.ids.length){cur=b;resume()}else home()})();
+(async()=>{await load();applyTheme();
+  const okRef=id=>{const k=id.indexOf(SEP);if(k<0)return false;const bk=bookOf(id.slice(0,k));return !!(bk&&qget(bk,id.slice(k+2)))};
+  if(S.exam&&S.exam.ids&&S.exam.ids.length&&S.exam.ids.every(okRef)){ex=S.exam;examResume();return}
+  S.exam=null;
+  const r=S.sess,b=r&&books().find(b=>b.id===r.bid);
+  if(r&&r.bid==='*'&&r.ids.length&&r.i<r.ids.length&&r.ids.every(okRef)){cur=null;resume()}
+  else if(b&&r.ids.length&&r.ids.every(id=>b.qs.some(q=>q.id===id))&&r.i<r.ids.length){cur=b;resume()}else home()})();
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script></body>
 </html>
