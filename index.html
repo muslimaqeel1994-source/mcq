@@ -574,11 +574,52 @@ function homeTop(){
 }
 function homeTools(){
   const miss=refsWhere(isMissed).length,mk=refsWhere(isMarked).length;
-  return `<h2>Study tools</h2><button class="btn" onclick="dueAll()">Due today (${dueRefs().length})</button><button class="btn alt" onclick="missedAll()">Review all missed questions (${miss})</button><button class="btn alt" onclick="examSetup()">Exam mode</button><button class="btn alt" onclick="markedAll()">Bookmarked questions (${mk})</button><button class="btn alt" onclick="searchUI()">Search questions</button><button class="btn alt" onclick="statsUI()">My stats</button>`;
+  return `<h2>Study tools</h2><button class="btn" onclick="dueAll()">Due today (${dueRefs().length})</button><button class="btn alt" onclick="missedAll()">Review all missed questions (${miss})</button><button class="btn alt" onclick="mixSetup()">Mixed quiz by topic</button><button class="btn alt" onclick="examSetup()">Exam mode</button><button class="btn alt" onclick="markedAll()">Bookmarked questions (${mk})</button><button class="btn alt" onclick="searchUI()">Search questions</button><button class="btn alt" onclick="statsUI()">My stats</button>`;
 }
 function resumeX(){cur=null;resume()}
 function missedAll(){const ids=refsWhere(isMissed);if(!ids.length)return msg('Nothing to review. You have no missed questions yet.');cur=null;run(ids,'Missed questions')}
 function markedAll(){const ids=refsWhere(isMarked);if(!ids.length)return msg('No bookmarks yet. Tap ☆ Bookmark on any question to save it here.');cur=null;run(ids,'Bookmarked')}
+
+/* mixed quiz by topic */
+const TOPICS=[
+['Breast','breast|mamm\\w+|nipple|mastectomy'],
+['Hernia and abdominal wall','herni\\w+|inguinal canal|abdominal wall'],
+['Thyroid and parathyroid','(para)?thyroid\\w*|goitre|goiter'],
+['Upper GI','oesophag\\w+|esophag\\w+|stomach|gastric|duoden\\w+|peptic|bariatric'],
+['Liver, biliary and pancreas','liver|hepat(ic|itis|ocellular|ectomy)|gall ?(bladder|stones?)|biliary|bile duct|cholecyst\\w+|cholang\\w+|pancrea\\w+|spleen|splen(ic|ectomy)'],
+['Small bowel and appendix','small (bowel|intestin\\w+)|ileum|ileal|jejun\\w+|append(ix|icitis|ectomy|icectomy)|meckel\\S*|crohn\\S*'],
+['Colorectal and anal','colon\\w*|colorectal|rect(um|al)|anal|anus|h(a)?emorrhoid\\w*|diverticul\\w+|ulcerative colitis'],
+['Trauma and burns','trauma\\w*|burns?|fractures?|injur(y|ies)'],
+['Vascular','aneurysm\\w*|arter(ial|iovenous)|isch(a)?emi\\w+|carotid|varicose|venous thrombo\\w+|DVT|embol\\w+'],
+['Fluids, nutrition and shock','fluids?|electrolytes?|nutrition\\w*|shock|h(a)?emorrhage|transfusion|(hypo|hyper)(kal|natr)(a)?emi\\w*|acid.base'],
+['Urology','kidneys?|renal|ureter\\w*|bladder cancer|urinary|prostat\\w+|testi(s|cular|cle)|scrot\\w+'],
+['Head, neck and neuro','salivary|parotid|larynx|laryngeal|neck (lump|mass|swelling)|brain|intracranial|cranial nerves?|skull'],
+['Chest and heart','lungs?|pneumothorax|pleura\\w*|thora(x|cic)|cardiac|heart|mediastin\\w+'],
+['Skin and soft tissue','melanoma|basal cell|squamous cell carcinoma of the skin|sarcoma|lipoma|skin (lesion|graft|cancer)|flaps?']
+];
+const topicRe=TOPICS.map(t=>new RegExp('\\b('+t[1]+')\\b','i'));
+let mixSel=new Set(),mixN=20,mixPool=null;
+function mixBuild(){
+  mixPool=TOPICS.map(()=>[]);
+  books().forEach(b=>b.qs.forEach(q=>{
+    const text=q.q+' '+String(q.ans).split(',').map(l=>(q.opts||{})[l]||'').join(' ');
+    topicRe.forEach((re,i)=>{if(re.test(text))mixPool[i].push(b.id+SEP+q.id)});
+  }));
+}
+function mixSetup(){
+  clearInterval(tm);cur=null;sess=null;mixBuild();
+  $.innerHTML='<button class="link" onclick="home()">‹ Library</button><h1>Mixed quiz by topic</h1><p class="mut">Choose one or more topics. Questions come from all your books, new and missed ones first.</p>'
+  +TOPICS.map((t,i)=>mixPool[i].length?`<label class="card row"><input type="checkbox" ${mixSel.has(i)?'checked':''} onchange="mixSel.has(${i})?mixSel.delete(${i}):mixSel.add(${i})"><span><b>${t[0]}</b><br><span class="mut">${mixPool[i].length} questions</span></span></label>`:'').join('')
+  +'<p>How many questions?</p><select onchange="mixN=+this.value">'+[10,20,40,100].map(n=>`<option ${n===mixN?'selected':''}>${n}</option>`).join('')+'</select><button class="btn" onclick="mixStart()">Start quiz</button><p id="msg" class="mut"></p>';
+  scrollTo(0,0);
+}
+function mixStart(){
+  const ids=[...new Set([...mixSel].flatMap(i=>mixPool[i]))];
+  if(!ids.length)return msg('Choose at least one topic.');
+  const rank=ref=>{const r=rb(ref),s=(S.stats[r[0]]||{})[r[1]];return !s?0:!s.last?1:2};
+  const pick=ids.map(x=>[rank(x),Math.random(),x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,mixN).map(x=>x[2]);
+  cur=null;run(pick,'Mixed quiz');
+}
 
 /* search */
 function searchUI(term){
