@@ -169,7 +169,7 @@ function openBook(id){
   $.innerHTML=`<button class="link" onclick="home()">‹ Library</button><h1>${esc(cur.title)}</h1>`
   +(rs?`<button class="btn" onclick="resume()">Continue where you left off (question ${rs.i+1} of ${rs.ids.length})</button>`:'')
   +'<h2>Choose chapters</h2>'+(cur!==D?`<button class="link" onclick="ren=!ren;openBook('${id}')">${ren?'Done renaming':'Rename chapters'}</button>`:'')
-  +`<div style="display:flex;gap:8px;margin:0 0 8px"><button class="btn alt" onclick="selAll('${id}',true)">Select all</button><button class="btn alt" onclick="selAll('${id}',false)">Deselect all</button></div>`
+  +`<label class="card row"><input type="checkbox" id="all" ${sel[id].size===chs.length?'checked':''} onchange="selAll('${id}',this.checked)"><span style="flex:1"><b>Select all chapters</b></span></label>`
   +chs.map(c=>{const qs=cur.qs.filter(q=>String(q.ch)===c),t=qs.filter(q=>st[q.id]).length,m=qs.filter(q=>st[q.id]&&!st[q.id].last).length,pc=Math.round(t/qs.length*100);
     return `<label class="card row"><input type="checkbox" ${sel[id].has(c)?'checked':''} onchange="tog('${id}','${c}')"><span style="flex:1">${ren&&cur!==D?`<input class="nm" value="${esc(cur.chapters[c])}" onchange="renameCh('${id}','${c}',this.value)">`:`<b>${esc(cur.chapters[c])}</b>`}<br><span class="mut">${qs.length} questions, ${pc}% done${m?', '+m+' to review':''}</span><span class="pb" style="display:block"><i style="width:${pc}%"></i></span></span></label>`}).join('')
   +`<h2>Which questions?</h2><select onchange="opts.mode=this.value"><option value="all" ${opts.mode==='all'?'selected':''}>All of them</option><option value="missed" ${opts.mode==='missed'?'selected':''}>Only ones I got wrong</option><option value="new" ${opts.mode==='new'?'selected':''}>Only ones I haven’t tried</option><option value="marked" ${opts.mode==='marked'?'selected':''}>Only bookmarked ones</option></select>
@@ -177,7 +177,7 @@ function openBook(id){
   <button class="btn ${rs?'alt':''}" onclick="start()">${rs?'Start a new session':'Start studying'}</button><p id="msg" class="mut"></p><button class="link" id="rs" onclick="resetP()">Reset progress for this book</button>`;
 }
 function selAll(id,on){sel[id]=new Set(on?Object.keys(cur.chapters):[]);const y=window.scrollY;openBook(id);window.scrollTo(0,y)}
-function tog(id,c){sel[id].has(c)?sel[id].delete(c):sel[id].add(c)}
+function tog(id,c){sel[id].has(c)?sel[id].delete(c):sel[id].add(c);document.getElementById('all').checked=sel[id].size===Object.keys(cur.chapters).length}
 function resetP(){
   if(!confirmReset){confirmReset=true;document.getElementById('rs').textContent='Tap again to erase your progress';return}
   delete S.stats[cur.id];if(S.sess&&S.sess.bid===cur.id)S.sess=null;save();openBook(cur.id);msg('Progress erased.');
