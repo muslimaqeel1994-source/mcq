@@ -211,6 +211,7 @@ function ask(keep){
   +(p?`<div class="fb ${p===q.ans?'okt':'not'}">${p===q.ans?'Correct.':'Not quite. The answer is '+A.join(', ')+'.'}</div>`:'')
   +(p&&p===q.ans?(((S.stats[rb(sess.ids[sess.i])[0]]||{})[rb(sess.ids[sess.i])[1]]||{}).gs===day()?'<p class="mut">Marked as guessed. It comes back tomorrow.</p>':'<button class="btn alt" onclick="guess()">I guessed</button>'):'')
   +(multi&&!p?`<button class="btn" style="margin:4px 0 12px" ${msel.size?'':'disabled'} onclick="chk()">Check answer</button>`:'')
+  +(p?webCheck(q):'')
   +`<div class="nav"><button class="btn alt" ${sess.i?'':'disabled'} onclick="go(-1)">Previous</button><button class="btn" onclick="go(1)">${sess.i+1<n?'Next':'Finish'}</button></div>`;
   if(p)document.getElementById('tm').textContent='Answered';
   else{if(!keep||!qEnd)qEnd=Date.now()+60000;const end=qEnd;tick(end);tm=setInterval(()=>tick(end),250)}
@@ -218,6 +219,14 @@ function ask(keep){
 }
 function tog2(l){if(sess.picks[sess.i])return;msel.has(l)?msel.delete(l):msel.add(l);ask(true)}
 function chk(){if(msel.size)pick([...msel].sort().join(','))}
+function webCheck(q){
+  if(!navigator.onLine)return '<p class="mut">Connect to the internet to check this answer online.</p>';
+  let t=(q.q+'\n'+Object.keys(q.opts).map(l=>l+'. '+q.opts[l]).join('\n')).slice(0,1500);
+  if(t.toWellFormed)t=t.toWellFormed();
+  const a=(u,n)=>`<a class="btn alt" style="display:block;text-align:center;text-decoration:none;box-sizing:border-box" target="_blank" rel="noopener" href="${u}">${n}</a>`;
+  return a('https://www.google.com/search?q='+encodeURIComponent(t),'Check on Google')
+    +a('https://claude.ai/new?q='+encodeURIComponent('Check this MCQ. The book says the answer is '+q.ans+'. Is that correct? Explain briefly.\n\n'+t),'Ask Claude to check');
+}
 function pick(l){
   if(sess.picks[sess.i])return;
   const q=Q()[sess.i],rf=rb(sess.ids[sess.i]),ok=l===q.ans;sess.picks[sess.i]=l;
